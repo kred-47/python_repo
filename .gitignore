@@ -27,3 +27,7 @@ data/raw/
 data/processed/
 models/
 bert_results/
+
+# Карты стабильных псевдонимов: один документ — одно лицо, но и один файл
+*.vault.json
+*.trace.jsonl

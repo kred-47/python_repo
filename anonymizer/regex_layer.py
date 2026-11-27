@@ -78,6 +78,19 @@ RE_INN10 = re.compile(r"\d{10}")
 RE_CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){11,18}(?!\d)")
 RE_DOC = re.compile(r"\d{2}\s?\d{2}\s?\d{6}")
 
+# Даты словами («15 марта 1985 года») — модель их не видит вовсе, в синтетике такого формата нет.
+MONTHS = (
+    r"январ[яь]|феврал[яь]|март[ае]?|апрел[яь]|ма[йя]|июн[яь]|июл[яь]|август[ае]?|"
+    r"сентябр[яь]|октябр[яь]|ноябр[яь]|декабр[яь]"
+)
+RE_DATE_TEXT = re.compile(
+    rf"(?<!\d)\d{{1,2}}\s+(?:{MONTHS})(?:\s+\d{{4}})?(?:\s*(?:года|г\.))?(?!\d)", re.IGNORECASE
+)
+
+# Дата — ПДн только когда речь о рождении: дата судебного акта персональных данных не выдаёт.
+BIRTH_CONTEXT = re.compile(r"(?i)рождени|родил|р\.\s?р\.")
+BIRTH_WINDOW = 45
+
 # --- адресные части ---------------------------------------------------------
 # Маска ставится вместе со словом-маркером: иначе в тексте остаётся «д. <LOC>»,
 # а по обрывку «28» нельзя понять, что это номер дома.
@@ -164,6 +177,7 @@ RULES: tuple[tuple[str, re.Pattern[str], Callable[[str], bool] | None], ...] = (
     ("GOV_ID", RE_INN10, inn_checksum),
     ("CARD", RE_CARD, luhn),
     ("DOC", RE_DOC, None),
+    ("DATE", RE_DATE_TEXT, None),
     # адресные части проверяются после цифровых типов: «д. 10» не должно
     # достаться правилу паспорта или карты
     ("LOC", RE_CITY, None),
@@ -207,59 +221,12 @@ DOC_CONTEXT_WINDOW = 40
 
 
 def find_regex_entities(text: str) -> list[dict]:
-    """Находит структурные ПДн; возвращает спаны в общем формате."""
-    found: dict[tuple[int, int], dict] = {}
+    """Находит структурные ПДн через реестр распознавателей.
 
-    for entity_type, pattern, validator in RULES:
-        for match in pattern.finditer(text):
-            if validator and not validator(match.group()):
-                continue
+    Оставлено ради обратной совместимости: реестр делает то же самое, но
+    дополнительно хранит балл и имя правила. Импорт локальный, иначе
+    получился бы цикл regex_layer → recognizers → regex_layer.
+    """
+    from anonymizer.recognizers import registry
 
-            if entity_type == "DOC":
-                window_start = max(0, match.start() - DOC_CONTEXT_WINDOW)
-                if not DOC_CONTEXT.search(text[window_start:match.start()]):
-                    continue
-
-            key = (match.start(), match.end())
-            # первый подходящий тип побеждает: правила идут от специфичного к общему
-            found.setdefault(key, {
-                "type": entity_type,
-                "start": match.start(),
-                "end": match.end(),
-                "text": match.group(),
-            })
-
-    for entity_type, pattern in CONTEXT_RULES:
-        for match in pattern.finditer(text):
-            start, end = match.start(1), match.end(1)
-            value = text[start:end]
-            # кавычки вокруг значения — часть оформления, в маску не входят
-            if value[:1] in "\"'«" and value[-1:] in "\"'»":
-                start, end = start + 1, end - 1
-                value = text[start:end]
-            if not value.strip() or value.strip().lower() in STOP_VALUES:
-                continue
-            found.setdefault((start, end), {
-                "type": entity_type,
-                "start": start,
-                "end": end,
-                "text": value,
-            })
-
-    for pattern, min_words in NAME_RULES:
-        for match in pattern.finditer(text):
-            start, end = match.start(1), match.end(1)
-            value = text[start:end]
-            words = value.split()
-            if len(words) < min_words:
-                continue
-            if any(word.lower().strip(".,") in NAME_STOPWORDS for word in words):
-                continue
-            found.setdefault((start, end), {
-                "type": "PER",
-                "start": start,
-                "end": end,
-                "text": value,
-            })
-
-    return sorted(found.values(), key=lambda item: item["start"])
+    return registry.find(text)
