@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 
 from anonymizer import regex_layer
+from anonymizer.business_rules import BUSINESS_RULES
 
 # Контекстные слова рядом со структурным значением повышают балл: «паспорт»
 # перед номером делает DOC вероятнее, а «карта» перед цифрами — CARD.
@@ -142,6 +143,25 @@ class Registry:
         """Все спаны от правил, в порядке «специфичное раньше общего»."""
         found: dict[tuple[int, int], RecognizerResult] = {}
 
+        # Бизнес-правила идут первыми: у них есть контрольная сумма и
+        # обязательное слово рядом. Без этого ОГРН из 13 цифр перехватывала
+        # карта (она проверяет только Луна, а совпадение там случайное).
+        for rule in BUSINESS_RULES:
+            for match in rule.pattern.finditer(text):
+                start, end = match.start(rule.group), match.end(rule.group)
+                value = text[start:end]
+                if rule.validator and not rule.validator(value):
+                    continue
+                if rule.context:
+                    window = text[max(0, start - rule.window):end + rule.window].lower()
+                    if not any(word in window for word in rule.context):
+                        continue
+                if (start, end) in found:
+                    continue
+                found[(start, end)] = RecognizerResult(
+                    rule.entity_type, start, end, rule.score, "regex", rule.name
+                )
+
         for entity_type, pattern, validator in regex_layer.RULES:
             rule = RULE_NAMES.get(id(pattern), "unnamed")
             for match in pattern.finditer(text):
@@ -203,6 +223,7 @@ class Registry:
                     "PER", start, end, score, "regex", rule
                 )
 
+        # Бизнес-классы уже обработаны выше — здесь только персональные.
         return sorted(found.values(), key=lambda item: (item.start, item.end))
 
     def find(self, text: str) -> list[dict]:

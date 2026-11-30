@@ -63,15 +63,19 @@ def load_records(path: Path) -> list[dict]:
     return records
 
 
-def evaluate(detector: Detector, records: list[dict]) -> dict:
+def evaluate(detector: Detector, records: list[dict],
+             only: set[str] | None = None) -> dict:
     stats: dict[str, dict[str, int]] = {}
     conflict: dict[str, int] = {}
     misses: list[dict] = []
 
     for record in records:
         text = record["text"]
-        gold = record["spans"]
-        predicted = detector.detect(text)
+        gold = [span for span in record["spans"] if only is None or span["type"] in only]
+        predicted = [
+            span for span in detector.detect(text)
+            if only is None or span["type"] in only
+        ]
 
         gold_types = {span["type"] for span in gold}
         predicted_types = {span["type"] for span in predicted}
@@ -144,7 +148,15 @@ def main() -> int:
     parser.add_argument("--out", default=None, help="куда сохранить метрики в JSON")
     parser.add_argument("--limit", type=int, default=0, help="ограничить число фрагментов")
     parser.add_argument("--misses", type=int, default=10, help="сколько промахов напечатать")
+    parser.add_argument(
+        "--classes",
+        default="",
+        help=("считать только эти классы через запятую: сравнение с прежними "
+              "замерами не искажается новыми бизнес-классами"),
+    )
     args = parser.parse_args()
+
+    only = {name.strip().upper() for name in args.classes.split(",") if name.strip()} or None
 
     path = Path(args.data)
     records = load_records(path)
@@ -155,7 +167,7 @@ def main() -> int:
     print(f"чекпоинт: {model_label}")
     print(f"фрагментов: {len(records)}")
 
-    report = evaluate(Detector(model_dir=args.model_dir), records)
+    report = evaluate(Detector(model_dir=args.model_dir), records, only=only)
     classes = report["classes"]
     order = [t for t in ENTITY_TYPES if t in classes] + sorted(set(classes) - set(ENTITY_TYPES))
 
