@@ -28,6 +28,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from anonymizer.morphology import normalize_person
+
 SALT_ENV = "ANONYMIZER_SALT"
 TOKEN_PATTERN = re.compile(r"⟦([A-Z_]+)_(\d+)⟧")
 
@@ -37,7 +39,11 @@ class VaultError(ValueError):
 
 
 def _digest(salt: str, entity_type: str, value: str) -> str:
-    normalized = " ".join(value.split()).lower()
+    if entity_type == "PER":
+        # «Иванов», «Иванова», «Иванову» — один человек, один псевдоним.
+        normalized = normalize_person(value)
+    else:
+        normalized = " ".join(value.split()).lower()
     return hashlib.sha256(f"{salt}|{entity_type}|{normalized}".encode("utf-8")).hexdigest()
 
 

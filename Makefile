@@ -4,7 +4,7 @@ PORT ?= 8002
 MODEL ?= models/pii_anonymizer
 TEXT ?= Здравствуйте, меня зовут Александр Петров, телефон +7 (916) 123-45-67
 
-.PHONY: help install data inspect dataset prepare train check check-operators check-perf predict api docker-up docker-down
+.PHONY: help install data inspect dataset prepare train check check-operators check-perf check-morphology predict api docker-up docker-down
 
 help:
 	@echo "Установка и данные:"
@@ -43,8 +43,14 @@ EPOCHS ?= 1
 train:
 	$(PY) -m anonymizer.train --epochs $(EPOCHS) --save
 
-check: check-operators check-perf
+check: check-operators check-perf check-morphology check-stopwords
 	$(PY) -m anonymizer.check --model-dir $(MODEL)
+
+check-stopwords:
+	$(PY) -m anonymizer.check_stopwords
+
+check-morphology:
+	$(PY) -m anonymizer.check_morphology
 
 check-operators:
 	$(PY) -m anonymizer.check_operators
